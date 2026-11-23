@@ -7,6 +7,12 @@ import typing
 from dataclasses import dataclass
 
 import pwn
+from commons.arch import Architecture
+from commons.elf_utils import (
+    InvalidELFError,
+    UnsupportedArchitectureError,
+    detect_binary_arch,
+)
 from commons.exceptions import CommonException
 from commons.input_streams import InputStreams
 
@@ -21,14 +27,27 @@ class Process:
     input_stream: InputStreams = None
     sent_input: ProcessInput = None
     output: bytes = None
+    architecture: typing.Optional[Architecture] = None
 
 
 def create_process(
     path: str,
     input_stream: InputStreams,
     sent_input: ProcessInput,
+    architecture: typing.Optional[Architecture] = None,
 ) -> Process:
-    process = Process(path=path, input_stream=input_stream, sent_input=sent_input)
+    if architecture is None and path and os.path.isfile(path):
+        try:
+            architecture = detect_binary_arch(path)
+        except (InvalidELFError, UnsupportedArchitectureError):
+            architecture = None
+
+    process = Process(
+        path=path,
+        architecture=architecture,
+        input_stream=input_stream,
+        sent_input=sent_input,
+    )
 
     return process
 
