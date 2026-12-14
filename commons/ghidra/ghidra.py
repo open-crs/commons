@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import typing
 from enum import Enum
@@ -32,13 +33,21 @@ class GhidraAnalysis:
     calls: typing.Set[str]
 
     def __init__(self, filename: str) -> None:
-        self.filename = filename
+        self.filename = os.path.abspath(filename)
         self.decompiled_code = ""
         self.calls = set()
+        self._container = None
 
         self.__docker_client = docker.from_env()
 
         self.__start_container()
+
+    def __del__(self) -> None:
+        if getattr(self, "_container", None) is not None:
+            try:
+                self._container.remove(force=True)
+            except Exception:
+                pass
 
     def __start_container(self) -> typing.List[str]:
         host_scripts_folder = os.path.join(
@@ -117,23 +126,44 @@ class GhidraAnalysis:
 
         return code
 
-    def __replace_undefs(self, code: str) -> None:
-        return code.replace("undefined4", "int").replace("undefined", "char")
+    _UNDEF_TYPE_MAP: typing.Dict[str, str] = {
+        "undefined16": "long",
+        "undefined8": "long",
+        "undefined7": "long",
+        "undefined6": "long",
+        "undefined5": "long",
+        "undefined4": "int",
+        "undefined3": "int",
+        "undefined2": "short",
+        "undefined1": "char",
+        "undefined": "char",
+    }
+    _UNDEF_PATTERN = re.compile(
+        r"\b(undefined(?:16|8|7|6|5|4|3|2|1)?)\b"
+    )
+    _CHAR8_PATTERN = re.compile(r"\bchar8\b")
+    _COMMENT_OR_LITERAL_PATTERN = re.compile(
+        r"""("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|/\*.*?\*/|//[^\n]*""",
+        flags=re.DOTALL,
+    )
 
-    def __replace_longs(self, code: str) -> None:
-        return code.replace("char8", "long")
+    def __replace_undefs(self, code: str) -> str:
+        return self._UNDEF_PATTERN.sub(
+            lambda match: self._UNDEF_TYPE_MAP[match.group(1)], code
+        )
 
-    def __replace_double_lines(self, code: str) -> None:
-        return code.replace("\n\n", "\n")
+    def __replace_longs(self, code: str) -> str:
+        return self._CHAR8_PATTERN.sub("long", code)
 
-    def __replace_comments_for_pycparser(self, code: str) -> None:
-        # pycparser won't be able to parse lines with comments.
-        no_comments_code = []
-        for line in code.splitlines():
-            if COMMENT_PREFIX not in line:
-                no_comments_code.append(line)
+    def __replace_double_lines(self, code: str) -> str:
+        return re.sub(r"\n{2,}", "\n", code)
 
-        return "\n".join(no_comments_code)
+    def __replace_comments_for_pycparser(self, code: str) -> str:
+        code = self._COMMENT_OR_LITERAL_PATTERN.sub(
+            lambda match: match.group(1) if match.group(1) is not None else " ",
+            code,
+        )
+        return "\n".join(line for line in code.splitlines() if line.strip())
 
     def decompile_function(self, function_name: str) -> str:
         analysis_report = self.__run_headless_ghidra(
