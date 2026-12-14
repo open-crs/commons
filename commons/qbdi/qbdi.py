@@ -6,9 +6,15 @@ import typing
 import docker
 from docker.models.containers import ExecResult
 
+from commons.arch import Architecture
 from commons.arguments import ArgumentsPair
+from commons.elf_utils import detect_binary_arch
 
-IMAGE_TAG = "qbdi_args_fuzzing"
+_IMAGE_TAGS = {
+    Architecture.X86: "qbdi_args_fuzzing",
+    Architecture.X86_64: "qbdi_args_fuzzing_x86_64",
+}
+
 HOST_FOLDER = "/tmp/qbdi/"
 HOST_DICTIONARIES_FOLDER = HOST_FOLDER + "dictionaries/"
 HOST_EXECUTABLE_FOLDER = HOST_FOLDER + "target/"
@@ -56,16 +62,25 @@ class QBDIAnalysis:
     __container: docker.api.container
     executable_filename: str
     timeout: int
+    architecture: Architecture
 
     def __init__(self, executable_filename: str, timeout: int) -> None:
+        self.__container = None
         self.executable_filename = executable_filename
         self.timeout = timeout
+        self.architecture = detect_binary_arch(executable_filename)
+
+        if self.architecture not in _IMAGE_TAGS:
+            raise ValueError(
+                f"Unsupported QBDI architecture: {self.architecture.value}"
+            )
 
         self.__docker_client = docker.from_env()
         self.__create_container()
 
     def __del__(self) -> None:
-        self.__container.remove(force=True)
+        if getattr(self, "_QBDIAnalysis__container", None) is not None:
+            self.__container.remove(force=True)
 
     def __touch_nested_folder(self, folder_name: str) -> None:
         try:
@@ -85,7 +100,7 @@ class QBDIAnalysis:
         self.__create_temporary_folder_structure()
 
         self.__container = self.__docker_client.containers.run(
-            IMAGE_TAG,
+            _IMAGE_TAGS[self.architecture],
             command="tail -f /dev/null",
             detach=True,
             tty=True,
@@ -171,20 +186,18 @@ class QBDIAnalysis:
         argument: ArgumentsPair,
         raw_analysis: RawQBDIAnalysisResult,
         timeout_retry: bool,
-    ) -> bool:
+    ) -> typing.Tuple[RawQBDIAnalysisResult, bool]:
         is_timeout = raw_analysis.exit_code == 124
-        if timeout_retry and not is_timeout:
-            return True
-        elif not timeout_retry and is_timeout:
-            return self.analyze(argument, timeout_retry=True)
-        else:
-            return False
+        if not timeout_retry and is_timeout:
+            retried = self.__run_analysis(argument, timeout_retry=True)
+            return retried, retried.exit_code != 124
+        return raw_analysis, timeout_retry and not is_timeout
 
     def analyze(
         self, argument: ArgumentsPair, timeout_retry: bool = False
     ) -> QBDIAnalysisResult:
         raw_analysis = self.__run_analysis(argument, timeout_retry)
-        uses_stdin = self.__detect_stdin_usage(
+        raw_analysis, uses_stdin = self.__detect_stdin_usage(
             argument,
             raw_analysis,
             timeout_retry,
