@@ -62,4 +62,19 @@ For example, `InputStreams` doesn't define an `ENVIRONMENT_VARIABLE` (a valid in
    docker build --tag ghidra -f commons/ghidra/docker/Dockerfile commons/ghidra/docker
    docker build --platform linux/386 --tag qbdi_args_fuzzing -f commons/qbdi/docker/Dockerfile commons/qbdi/docker
    docker build --platform linux/amd64 --tag qbdi_args_fuzzing_x86_64 -f commons/qbdi/docker/Dockerfile.x86_64 commons/qbdi/docker
+   docker build --platform linux/arm64 --tag qbdi_args_fuzzing_aarch64 -f commons/qbdi/docker/Dockerfile.aarch64 commons/qbdi/docker
    ```
+
+   The `qbdi_args_fuzzing_aarch64` image is only needed for AArch64 targets, and the host must be able to run `linux/arm64` binaries, both when building the image and when using it.
+   On an x86 host, this requires QEMU user emulation, registered in `binfmt_misc` with the `F` (fix binary) and `C` (credentials) flags:
+
+   ```console
+   docker run --privileged --rm tonistiigi/binfmt --install arm64
+   grep flags /proc/sys/fs/binfmt_misc/qemu-aarch64
+   ```
+
+   The flags printed by the second command must include both `F` and `C`.
+   Without `F`, containers can fail to start with `exec format error` or `no such file or directory`.
+   Without `C`, `sudo` doesn't work inside the container, and the analysis returns empty results.
+
+   The user inside the QBDI images has UID 1000, so the analysis results can only be written if the host user also has UID 1000.
