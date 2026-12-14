@@ -9,6 +9,7 @@ from commons.arch import Architecture
 _ELF_ARCH_MAP = {
     ("ELFCLASS32", "EM_386"): Architecture.X86,
     ("ELFCLASS64", "EM_X86_64"): Architecture.X86_64,
+    ("ELFCLASS64", "EM_AARCH64"): Architecture.AARCH64,
 }
 
 class UnsupportedArchitectureError(Exception):

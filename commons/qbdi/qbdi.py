@@ -13,6 +13,7 @@ from commons.elf_utils import detect_binary_arch
 _IMAGE_TAGS = {
     Architecture.X86: "qbdi_args_fuzzing",
     Architecture.X86_64: "qbdi_args_fuzzing_x86_64",
+    Architecture.AARCH64: "qbdi_args_fuzzing_aarch64",
 }
 
 HOST_FOLDER = "/tmp/qbdi/"
